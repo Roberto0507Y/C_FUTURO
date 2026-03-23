@@ -1,0 +1,28 @@
+# Node
+node_modules/
+client/node_modules/
+
+# Build
+client/dist/
+dist/
+
+# Env (NO subir secretos)
+.env
+client/.env
+.env.*
+client/.env.*
+
+# Uploads (local)
+uploads/
+
+# Logs & cache
+*.log
+.npm-cache/
+client/.npm-cache/
+
+# OS
+.DS_Store
+Thumbs.db
+# Local secrets
+.secrets/
+

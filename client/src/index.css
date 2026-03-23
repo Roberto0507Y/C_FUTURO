@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+/* Tailwind v4: habilita dark mode por clase (.dark) */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  html {
+    color-scheme: light dark;
+  }
+
+  body {
+    background: theme(colors.gray.50);
+    color: theme(colors.gray.900);
+  }
+
+  .dark body {
+    background: theme(colors.slate.950);
+    color: theme(colors.gray.200);
+  }
+}

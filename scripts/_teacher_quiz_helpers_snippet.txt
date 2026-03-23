@@ -1,0 +1,110 @@
+  const addQuizQuestion = () => {
+    const id = "q_" + Math.random().toString(16).slice(2);
+    setQuizQuestions((prev) => [...prev, { id, qtype: "short_answer", prompt: "", points: "", correct_text: "", correct_bool: true, options: [] }]);
+  };
+
+  const removeQuizQuestion = (id: string) => {
+    setQuizQuestions((prev) => prev.filter((q) => q.id !== id));
+  };
+
+  const patchQuizQuestion = (id: string, patch: Partial<QuizQuestionDraft>) => {
+    setQuizQuestions((prev) => prev.map((q) => (q.id === id ? { ...q, ...patch } : q)));
+  };
+
+  const addOption = (qid: string) => {
+    const oid = "o_" + Math.random().toString(16).slice(2);
+    setQuizQuestions((prev) => prev.map((q) => {
+      if (q.id !== qid) return q;
+      const next = q.options ? [...q.options] : [];
+      next.push({ id: oid, text: "", is_correct: next.length === 0 });
+      return { ...q, options: next };
+    }));
+  };
+
+  const removeOption = (qid: string, oid: string) => {
+    setQuizQuestions((prev) => prev.map((q) => {
+      if (q.id !== qid) return q;
+      const next = (q.options || []).filter((o) => o.id !== oid);
+      if (!next.some((o) => o.is_correct) && next.length) next[0].is_correct = true;
+      return { ...q, options: next };
+    }));
+  };
+
+  const setCorrectOption = (qid: string, oid: string) => {
+    setQuizQuestions((prev) => prev.map((q) => {
+      if (q.id !== qid) return q;
+      const next = (q.options || []).map((o) => ({ ...o, is_correct: o.id === oid }));
+      return { ...q, options: next };
+    }));
+  };
+
+  const createQuiz = async () => {
+    if (creatingQuiz) return;
+    setCreatingQuiz(true);
+    const started = Date.now();
+    try {
+      const questions = quizQuestions
+        .filter((q) => String(q.prompt || "").trim().length > 0)
+        .map((q) => {
+          const base: any = { qtype: q.qtype, prompt: q.prompt, points: q.points ? Number(q.points) : null };
+          if (q.qtype === "short_answer") base.correct_text = q.correct_text;
+          if (q.qtype === "true_false") base.correct_bool = q.correct_bool;
+          if (q.qtype === "multiple_choice") {
+            base.options = (q.options || [])
+              .filter((o) => String(o.text).trim().length > 0)
+              .map((o) => ({ text: o.text, is_correct: o.is_correct }));
+          }
+          return base;
+        });
+
+      if (!newQuiz.title || questions.length < 1) {
+        toast({ title: "Completa el quiz", description: "Agrega un título y al menos una pregunta.", variant: "info" });
+        return;
+      }
+
+      await apiRequest("/api/courses/" + courseId + "/quizzes", {
+        method: "POST",
+        body: {
+          title: newQuiz.title,
+          description: newQuiz.description,
+          due_at: normalizeDueAt(newQuiz.due_at),
+          points: newQuiz.points ? Number(newQuiz.points) : null,
+          attempts_limit: newQuiz.attempts_limit,
+          questions,
+        },
+      });
+
+      toast({ title: "Quiz creado", description: "Se publicó correctamente.", variant: "success" });
+      setNewQuiz({ title: "", description: "", due_at: "", points: "", attempts_limit: "ilimitado" });
+      setQuizQuestions(() => {
+        const qid = "q_" + Date.now();
+        return [{ id: qid, qtype: "true_false", prompt: "", points: "", correct_text: "", correct_bool: true, options: [] }];
+      });
+      await refresh();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const body = err.body as any;
+        toast({ title: "No se pudo crear", description: String(body?.message || "Intenta de nuevo"), variant: "error" });
+      } else {
+        toast({ title: "No se pudo crear", description: "Intenta de nuevo", variant: "error" });
+      }
+    } finally {
+      await ensureMinDelay(started, 500);
+      setCreatingQuiz(false);
+    }
+  };
+
+  const loadQuizResults = async (quizId: number) => {
+    setQuizResultsId(quizId);
+    setQuizResultsLoading(true);
+    try {
+      const res = await apiRequest("/api/quizzes/" + quizId + "/submissions");
+      const data = (res as any).data as any;
+      setQuizResults(Array.isArray(data?.students) ? (data.students as QuizSubmissionRow[]) : []);
+    } catch {
+      setQuizResults([]);
+    } finally {
+      setQuizResultsLoading(false);
+    }
+  };
+

@@ -1,0 +1,239 @@
+ {!loading && !error && tab === "tareas" && (
+   <div className="w-full">
+     <div className="max-w-5xl mx-auto">
+       <div className="rounded-2xl bg-white border border-gray-100 shadow-sm p-6 sm:p-8">
+         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+           <div>
+             <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">Tareas</div>
+             <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-gray-900">{assignmentCreateOpen ? "Crear tarea" : "Tareas"}</h2>
+             <div className="mt-1 text-sm text-gray-600">
+               {assignmentCreateOpen
+                 ? "Publica una tarea, adjunta recursos y define intentos y puntos."
+                 : "Crea y gestiona tareas del curso."}
+             </div>
+           </div>
+
+           <div className="sm:pt-1 sm:shrink-0 flex justify-end gap-2">
+             {assignmentCreateOpen ? (
+               <>
+                 <button
+                   type="button"
+                   disabled={creatingAssignment}
+                   className={classNames(
+                     "inline-flex items-center justify-center rounded-xl px-4 py-2.5 font-extrabold ring-1 transition-all",
+                     creatingAssignment
+                       ? "bg-gray-200 text-gray-500 ring-gray-200"
+                       : "bg-white text-gray-800 ring-gray-200 hover:bg-gray-50"
+                   )}
+                   onClick={() => setAssignmentCreateOpen(false)}
+                 >
+                   Cancelar
+                 </button>
+                 <button
+                   disabled={creatingAssignment}
+                   className={classNames(
+                     "inline-flex items-center justify-center rounded-xl px-5 py-2.5 font-extrabold shadow-sm ring-1 transition-all",
+                     creatingAssignment
+                       ? "bg-gray-200 text-gray-500 ring-gray-200"
+                       : "bg-blue-600 text-white ring-blue-700/20 hover:bg-blue-700 hover:-translate-y-0.5 active:translate-y-0"
+                   )}
+                   onClick={createAssignment}
+                 >
+                   {creatingAssignment ? "Creando..." : "Crear tarea"}
+                 </button>
+               </>
+             ) : (
+               <button
+                 type="button"
+                 className="inline-flex items-center justify-center rounded-xl px-5 py-2.5 font-extrabold shadow-sm ring-1 ring-blue-700/20 bg-blue-600 text-white hover:bg-blue-700 hover:-translate-y-0.5 active:translate-y-0 transition-all"
+                 onClick={() => setAssignmentCreateOpen(true)}
+               >
+                 Nueva tarea
+               </button>
+             )}
+           </div>
+         </div>
+
+         {assignmentCreateOpen && (
+           <div className="mt-7 space-y-6">
+             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+               <div className="md:col-span-2">
+                 <label className="block text-sm font-extrabold text-gray-900">Titulo</label>
+                 <input
+                   className="mt-2 w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                   placeholder="Titulo de la tarea"
+                   value={newAssignment.title}
+                   onChange={(e) => setNewAssignment({ ...newAssignment, title: e.target.value })}
+                 />
+               </div>
+
+               <div className="md:col-span-2">
+                 <label className="block text-sm font-extrabold text-gray-900">Descripcion</label>
+                 <textarea
+                   className="mt-2 w-full min-h-[140px] rounded-xl border border-gray-200 bg-white px-4 py-3 text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                   placeholder="Describe la tarea y lo que el estudiante debe entregar"
+                   value={newAssignment.description}
+                   onChange={(e) => setNewAssignment({ ...newAssignment, description: e.target.value })}
+                 />
+               </div>
+
+               <div>
+                 <label className="block text-sm font-extrabold text-gray-900">Fecha y hora de entrega</label>
+                 <input
+                   type="datetime-local"
+                   className="mt-2 w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                   value={newAssignment.due_at}
+                   onChange={(e) => setNewAssignment({ ...newAssignment, due_at: e.target.value })}
+                 />
+                 <div className="mt-2 text-xs text-gray-600">Opcional. Puedes dejarlo vacio si no hay fecha limite.</div>
+               </div>
+
+               <div>
+                 <label className="block text-sm font-extrabold text-gray-900">Intentos</label>
+                 <select
+                   className="mt-2 w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                   value={newAssignment.attempts_limit}
+                   onChange={(e) => setNewAssignment({ ...newAssignment, attempts_limit: e.target.value })}
+                 >
+                   <option value="1">1</option>
+                   <option value="2">2</option>
+                   <option value="3">3</option>
+                   <option value="ilimitado">Ilimitado</option>
+                 </select>
+               </div>
+
+               <div className="md:col-span-2">
+                 <label className="block text-sm font-extrabold text-gray-900">Puntos</label>
+                 <input
+                   className="mt-2 w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                   placeholder="0 - 100"
+                   value={newAssignment.points}
+                   onChange={(e) => setNewAssignment({ ...newAssignment, points: e.target.value })}
+                 />
+               </div>
+             </div>
+
+             <div className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6">
+               <div className="text-sm font-extrabold text-gray-900">Recursos (opcional)</div>
+               <div className="mt-1 text-xs text-gray-600">Adjunta un archivo o pega un link. Se agrega al final de la descripcion.</div>
+
+               <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-5">
+                 <div>
+                   <label className="block text-sm font-extrabold text-gray-900">Link/URL</label>
+                   <input
+                     className="mt-2 w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                     placeholder="https://..."
+                     value={assignmentResourceLink}
+                     onChange={(e) => setAssignmentResourceLink(e.target.value)}
+                   />
+                 </div>
+
+                 <div>
+                   <div className="flex items-start justify-between gap-3">
+                     <div>
+                       <div className="text-sm font-extrabold text-gray-900">Archivo</div>
+                       <div className="mt-1 text-xs text-gray-600">Max 20MB. El boton se bloquea mientras carga.</div>
+                     </div>
+                     <label className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-white text-gray-800 font-extrabold ring-1 ring-gray-200 hover:bg-gray-50 cursor-pointer transition">
+                       <input
+                         type="file"
+                         className="hidden"
+                         onChange={(e) => {
+                           const f = e.target.files && e.target.files[0];
+                           if (!f) return;
+                           setAssignmentResourceFile(f);
+                           setAssignmentUploadMsg("");
+                         }}
+                       />
+                       {assignmentResourceFile ? "Cambiar" : "Seleccionar"}
+                     </label>
+                   </div>
+
+                   {assignmentResourceFile && (
+                     <div className="mt-4 rounded-2xl bg-gray-50 ring-1 ring-gray-200 p-4">
+                       <div className="flex items-center justify-between gap-3">
+                         <div className="min-w-0">
+                           <div className="text-sm font-extrabold text-gray-900 truncate">{assignmentResourceFile.name}</div>
+                           <div className="mt-1 text-xs text-gray-600">{(assignmentResourceFile.size / (1024 * 1024)).toFixed(2)} MB</div>
+                         </div>
+                         <div className="flex items-center gap-2">
+                           <button
+                             type="button"
+                             disabled={assignmentUploading}
+                             className={classNames(
+                               "px-4 py-2.5 rounded-xl font-extrabold transition",
+                               assignmentUploading ? "bg-gray-200 text-gray-500" : "bg-white text-red-700 ring-1 ring-red-200 hover:bg-red-50"
+                             )}
+                             onClick={() => {
+                               setAssignmentResourceFile(null);
+                               setAssignmentResourceUrl("");
+                               setAssignmentUploadMsg("");
+                             }}
+                           >
+                             Quitar
+                           </button>
+                           <button
+                             type="button"
+                             disabled={assignmentUploading}
+                             className={classNames(
+                               "px-4 py-2.5 rounded-xl font-extrabold transition",
+                               assignmentUploading ? "bg-gray-200 text-gray-500" : "bg-gray-900 text-white hover:bg-gray-950"
+                             )}
+                             onClick={uploadAssignmentAttachment}
+                           >
+                             {assignmentUploading ? "Subiendo..." : "Subir"}
+                           </button>
+                         </div>
+                       </div>
+                     </div>
+                   )}
+
+                   {assignmentUploadMsg && (
+                     <div className={classNames(
+                       "mt-4 text-sm font-semibold",
+                       assignmentUploadMsg.toLowerCase().includes("subido") ? "text-green-700" : "text-gray-700"
+                     )}>
+                       {assignmentUploadMsg}
+                     </div>
+                   )}
+
+                   {assignmentResourceUrl && (
+                     <div className="mt-3 text-xs text-gray-600 break-all">URL: <span className="font-semibold text-gray-900">{assignmentResourceUrl}</span></div>
+                   )}
+                 </div>
+               </div>
+             </div>
+           </div>
+         )}
+       </div>
+
+       <div className="mt-8 rounded-2xl bg-white border border-gray-100 shadow-sm p-6 sm:p-8">
+         <div>
+           <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">Listado</div>
+           <h3 className="mt-1 text-xl font-extrabold text-gray-900">Tareas</h3>
+         </div>
+
+         <div className="mt-5 space-y-3">
+           {assignments.map((t) => (
+             <div key={t.id} className="rounded-2xl border border-gray-200 bg-white p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+               <div className="min-w-0">
+                 <div className="font-extrabold text-gray-900 truncate">{t.title}</div>
+                 <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
+                   <div>Puntos: <span className="font-semibold text-gray-800">{t.points ?? "-"}</span></div>
+                   <div>Intentos: <span className="font-semibold text-gray-800">{t.attempts_limit == null ? "Ilimitado" : t.attempts_limit}</span></div>
+                 </div>
+               </div>
+               <button
+                 className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-gray-900 text-white font-extrabold hover:bg-gray-950 transition"
+                 onClick={() => { setSelectedAssignmentId(t.id); setTab("calificar"); }}
+               >
+                 Ver entregas
+               </button>
+             </div>
+           ))}
+           {assignments.length === 0 && <p className="text-gray-600">Sin tareas.</p>}
+         </div>
+       </div>
+     </div>
+   </div>
+ )}

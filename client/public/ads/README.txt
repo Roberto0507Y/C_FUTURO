@@ -1,0 +1,1 @@
+Coloca aqui tus imagenes de publicidad (banners).\n\nEjemplos de nombres:\n- hero.jpg\n- promo-1.jpg\n- promo-2.jpg\n\nEn el frontend se referencian como /ads/hero.jpg\n\nNota: En AWS luego puedes mover esto a un CDN, pero por ahora queda dentro del proyecto.

@@ -1,0 +1,234 @@
+﻿export const startQuizAttempt = async (req, res) => {
+  const conn = await pool.getConnection();
+  try {
+    const quizId = Number(req.params.quizId);
+    const studentId = req.user.id;
+
+    const [[quiz]] = await conn.query('SELECT * FROM quizzes WHERE id = ? LIMIT 1', [quizId]);
+    if (!quiz) return res.status(404).json({ message: 'Quiz no encontrado' });
+
+    const enrolled = await ensureStudentEnrolled(quiz.course_id, studentId);
+    if (!enrolled) return res.status(403).json({ message: 'No tienes permisos para acceder a este recurso' });
+
+    const attemptsLimit = quiz.attempts_limit === null || quiz.attempts_limit === undefined ? null : Number(quiz.attempts_limit);
+    const [[cnt]] = await conn.query(
+      'SELECT COUNT(*) AS cnt FROM quiz_submissions WHERE quiz_id = ? AND student_id = ? AND submitted_at IS NOT NULL',
+      [quizId, studentId]
+    );
+    const used = Number(cnt?.cnt || 0);
+    if (attemptsLimit !== null && used >= attemptsLimit) return res.status(409).json({ message: 'Limite de intentos alcanzado' });
+
+    const durationMinutes = quiz.duration_minutes === null || quiz.duration_minutes === undefined ? null : Number(quiz.duration_minutes);
+    const attemptsLeft = attemptsLimit === null ? null : Math.max(0, attemptsLimit - used);
+    const serverNow = new Date();
+
+    if (!durationMinutes) {
+      return res.json({
+        durationMinutes: null,
+        attemptId: null,
+        startedAt: null,
+        endsAt: null,
+        remainingSeconds: null,
+        serverNow: serverNow.toISOString(),
+        attemptsUsed: used,
+        attemptsLeft,
+      });
+    }
+
+    const [[active]] = await conn.query(
+      'SELECT id, started_at FROM quiz_submissions WHERE quiz_id = ? AND student_id = ? AND submitted_at IS NULL ORDER BY id DESC LIMIT 1',
+      [quizId, studentId]
+    );
+
+    let attemptId = null;
+    let startedAt = null;
+
+    if (active) {
+      attemptId = Number(active.id);
+      startedAt = active.started_at;
+
+      if (!startedAt) {
+        await conn.query('UPDATE quiz_submissions SET started_at = NOW() WHERE id = ? LIMIT 1', [attemptId]);
+        const [[r]] = await conn.query('SELECT started_at FROM quiz_submissions WHERE id = ? LIMIT 1', [attemptId]);
+        startedAt = r?.started_at || null;
+      }
+    } else {
+      const [ins] = await conn.query(
+        'INSERT INTO quiz_submissions (quiz_id, student_id, started_at, submitted_at, score, max_score) VALUES (?,?,NOW(),NULL,0,0)',
+        [quizId, studentId]
+      );
+      attemptId = Number(ins.insertId);
+      const [[r]] = await conn.query('SELECT started_at FROM quiz_submissions WHERE id = ? LIMIT 1', [attemptId]);
+      startedAt = r?.started_at || null;
+    }
+
+    const start = startedAt ? new Date(startedAt) : serverNow;
+    const ends = new Date(start.getTime() + durationMinutes * 60_000);
+    const remainingSeconds = Math.max(0, Math.floor((ends.getTime() - serverNow.getTime()) / 1000));
+
+    res.json({
+      durationMinutes,
+      attemptId,
+      startedAt: start.toISOString(),
+      endsAt: ends.toISOString(),
+      remainingSeconds,
+      serverNow: serverNow.toISOString(),
+      attemptsUsed: used,
+      attemptsLeft,
+    });
+  } catch (e) {
+    console.error(e);
+    if (e && e.code === 'ER_NO_SUCH_TABLE') return res.status(500).json({ message: 'Tablas de quiz no existen. Ejecuta schema_lms_extensions.sql' });
+    res.status(500).json({ message: 'Error iniciando quiz' });
+  } finally {
+    conn.release();
+  }
+};
+
+export const submitQuiz = async (req, res) => {
+  const conn = await pool.getConnection();
+  try {
+    const quizId = Number(req.params.quizId);
+    const studentId = req.user.id;
+    const { answers } = req.body || {};
+
+    const [[quiz]] = await conn.query('SELECT * FROM quizzes WHERE id = ? LIMIT 1', [quizId]);
+    if (!quiz) return res.status(404).json({ message: 'Quiz no encontrado' });
+
+    const enrolled = await ensureStudentEnrolled(quiz.course_id, studentId);
+    if (!enrolled) return res.status(403).json({ message: 'No tienes permisos para acceder a este recurso' });
+
+    const attemptsLimit = quiz.attempts_limit === null || quiz.attempts_limit === undefined ? null : Number(quiz.attempts_limit);
+    const [[cnt]] = await conn.query(
+      'SELECT COUNT(*) AS cnt FROM quiz_submissions WHERE quiz_id = ? AND student_id = ? AND submitted_at IS NOT NULL',
+      [quizId, studentId]
+    );
+    const used = Number(cnt?.cnt || 0);
+    if (attemptsLimit !== null && used >= attemptsLimit) return res.status(409).json({ message: 'Limite de intentos alcanzado' });
+
+    const durationMinutes = quiz.duration_minutes === null || quiz.duration_minutes === undefined ? null : Number(quiz.duration_minutes);
+
+    const [questions] = await conn.query('SELECT * FROM quiz_questions WHERE quiz_id = ? ORDER BY id ASC', [quizId]);
+    const qIds = (questions || []).map((q) => q.id);
+
+    let options = [];
+    if (qIds.length) {
+      const sql = 'SELECT * FROM quiz_options WHERE question_id IN (' + qIds.map(() => '?').join(',') + ' ) ORDER BY id ASC';
+      const [opts] = await conn.query(sql, qIds);
+      options = opts || [];
+    }
+
+    const optsByQ = new Map();
+    for (const o of options) {
+      const k = String(o.question_id);
+      if (!optsByQ.has(k)) optsByQ.set(k, []);
+      optsByQ.get(k).push(o);
+    }
+
+    const ansArr = Array.isArray(answers) ? answers : [];
+    const byQ = new Map();
+    for (const a of ansArr) {
+      if (!a || a.question_id === undefined) continue;
+      byQ.set(String(a.question_id), a);
+    }
+
+    let maxScore = 0;
+    for (const q of questions || []) {
+      const qPoints = q.points !== null && q.points !== undefined ? Number(q.points) : 1;
+      maxScore += qPoints;
+    }
+
+    let submissionId = null;
+    if (durationMinutes) {
+      const [[active]] = await conn.query(
+        'SELECT id FROM quiz_submissions WHERE quiz_id = ? AND student_id = ? AND submitted_at IS NULL ORDER BY id DESC LIMIT 1',
+        [quizId, studentId]
+      );
+
+      if (active) {
+        submissionId = Number(active.id);
+      } else {
+        const [ins] = await conn.query(
+          'INSERT INTO quiz_submissions (quiz_id, student_id, started_at, submitted_at, score, max_score) VALUES (?,?,NOW(),NULL,0,0)',
+          [quizId, studentId]
+        );
+        submissionId = Number(ins.insertId);
+      }
+
+      const [[row]] = await conn.query('SELECT started_at FROM quiz_submissions WHERE id = ? LIMIT 1', [submissionId]);
+      const startedAt = row?.started_at ? new Date(row.started_at) : new Date();
+      const now = new Date();
+      const endsAt = new Date(startedAt.getTime() + durationMinutes * 60_000);
+      const remainingSeconds = Math.floor((endsAt.getTime() - now.getTime()) / 1000);
+
+      if (remainingSeconds <= 0) {
+        await conn.query('UPDATE quiz_submissions SET submitted_at = NOW(), score = 0, max_score = ? WHERE id = ? LIMIT 1', [maxScore, submissionId]);
+        const attemptsUsed = used + 1;
+        const attemptsLeft = attemptsLimit === null ? null : Math.max(0, attemptsLimit - attemptsUsed);
+        return res.status(409).json({ message: 'Tiempo finalizado. El quiz se ha bloqueado.', attemptsUsed, attemptsLeft, score: 0, maxScore });
+      }
+    }
+
+    let total = 0;
+    const scored = [];
+    for (const q of questions || []) {
+      const qPoints = q.points !== null && q.points !== undefined ? Number(q.points) : 1;
+      const a = byQ.get(String(q.id)) || {};
+      let isCorrect = 0;
+      let earned = 0;
+      let answerText = null;
+      let selectedOptionId = null;
+      let answerBool = null;
+
+      if (q.qtype === 'true_false') {
+        const ab = a.answer_bool === true || a.answer_bool === 1 || a.answer_bool === '1' || a.answer_bool === 'true';
+        answerBool = ab ? 1 : 0;
+        const cb = q.correct_bool ? 1 : 0;
+        isCorrect = answerBool === cb ? 1 : 0;
+      } else if (q.qtype === 'multiple_choice') {
+        const sel = Number(a.selected_option_id);
+        selectedOptionId = Number.isFinite(sel) ? sel : null;
+        const opts = optsByQ.get(String(q.id)) || [];
+        const correctOpt = (opts || []).find((o) => Number(o.is_correct) === 1);
+        if (correctOpt && selectedOptionId && Number(correctOpt.id) === Number(selectedOptionId)) isCorrect = 1;
+      } else {
+        answerText = String(a.answer_text ?? '').slice(0, 800);
+        const ratio = similarityRatio(answerText, q.correct_text || '');
+        isCorrect = ratio >= 0.85 ? 1 : 0;
+      }
+
+      if (isCorrect) earned = qPoints;
+      total += earned;
+      scored.push({ question_id: q.id, answer_text: answerText, selected_option_id: selectedOptionId, answer_bool: answerBool, is_correct: isCorrect, score: earned });
+    }
+
+    await conn.beginTransaction();
+
+    if (durationMinutes) {
+      await conn.query('UPDATE quiz_submissions SET submitted_at = NOW(), score = ?, max_score = ? WHERE id = ? LIMIT 1', [total, maxScore, submissionId]);
+    } else {
+      const [sub] = await conn.query('INSERT INTO quiz_submissions (quiz_id, student_id, submitted_at, score, max_score) VALUES (?,?,NOW(),?,?)', [quizId, studentId, total, maxScore]);
+      submissionId = Number(sub.insertId);
+    }
+
+    for (const row of scored) {
+      await conn.query(
+        'INSERT INTO quiz_answers (submission_id, question_id, answer_text, selected_option_id, answer_bool, is_correct, score) VALUES (?,?,?,?,?,?,?)',
+        [submissionId, row.question_id, row.answer_text ?? null, row.selected_option_id ?? null, row.answer_bool ?? null, row.is_correct, row.score]
+      );
+    }
+
+    await conn.commit();
+
+    const attemptsUsed = used + 1;
+    const attemptsLeft = attemptsLimit === null ? null : Math.max(0, attemptsLimit - attemptsUsed);
+    res.status(201).json({ message: 'Quiz enviado', submissionId, score: total, maxScore, attemptsUsed, attemptsLeft });
+  } catch (e) {
+    try { await conn.rollback(); } catch {}
+    console.error(e);
+    if (e && e.code === 'ER_NO_SUCH_TABLE') return res.status(500).json({ message: 'Tablas de quiz no existen. Ejecuta schema_lms_extensions.sql' });
+    res.status(500).json({ message: 'Error enviando quiz' });
+  } finally {
+    conn.release();
+  }
+};
